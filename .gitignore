@@ -35,7 +35,6 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 node_modules
 
 # latex build output
-docs/*.pdf
 docs/*.synctex.gz
 docs/*.log
 docs/*.aux
