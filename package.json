@@ -1,6 +1,6 @@
 {
   "name": "bm25",
-  "module": "index.ts",
+  "module": "src/index.ts",
   "type": "module",
   "private": true,
   "devDependencies": {
@@ -8,5 +8,10 @@
   },
   "peerDependencies": {
     "typescript": "^5"
+  },
+  "scripts": {
+    "start": "bun src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "docs": "tectonic -X compile docs/bm25.tex --synctex --keep-logs --outdir docs"
   }
 }
