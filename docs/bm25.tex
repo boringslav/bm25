@@ -1,0 +1,293 @@
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+\usepackage[margin=1.1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[sfdefault]{FiraSans}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{parskip}
+\usepackage{xcolor}
+\usepackage{microtype}
+
+\definecolor{muted}{gray}{0.4}
+\titleformat{\section}{\Large\bfseries}{}{0pt}{}
+\titleformat{\subsection}{\large\bfseries}{}{0pt}{}
+\titlespacing*{\section}{0pt}{2em}{0.6em}
+\titlespacing*{\subsection}{0pt}{1.4em}{0.4em}
+\setlist[itemize]{itemsep=0.4em, topsep=0.4em}
+\setlength{\parskip}{0.8em}
+\sloppy
+\pagestyle{empty}
+
+\begin{document}
+
+{\fontsize{26}{30}\selectfont\bfseries BM25 Ranking\par}
+{\color{muted}Scoring formula, parameters, and how Elasticsearch uses it\par}
+\vspace{1em}
+\hrule
+\vspace{0.5em}
+
+\[
+\mathrm{BM25}(q,d) = \sum_{t \in q \cap d} \log \frac{N - \mathrm{df}(t) + 0.5}{\mathrm{df}(t) + 0.5} \cdot \frac{\mathrm{tf}(t,d) \cdot (k_1 + 1)}{\mathrm{tf}(t,d) + k_1 \cdot \left(1 - b + b \cdot \frac{l_d}{L}\right)}
+\]
+BM25 scores a document by exact term matching: each query term that also appears
+in the document adds to the score, and the contributions are summed.
+Each term's contribution is the product of two parts:
+\begin{itemize}
+    \item \textbf{Rarity (document frequency).} The $\log$ term gives more weight to rare terms.
+    Here $N$ is the number of documents in the collection and $\mathrm{df}(t)$ is
+    the number of documents that contain term $t$. A term found in few documents
+    is more informative than one found in almost all of them.
+    \item \textbf{Term frequency.} $\mathrm{tf}(t,d)$ is how many times $t$ appears
+    in document $d$. More occurrences raise the score, but with diminishing returns.
+    The denominator also adjusts for document length: $l_d$ is the length of $d$ and
+    $L$ is the average document length, so long documents are not favored just
+    for having more words.
+\end{itemize}
+
+The two free parameters are set by hand or tuned on data:
+\begin{itemize}
+    \item $k_1$ controls \emph{term frequency saturation}. With $k_1 = 0$ only
+    presence of a term matters. A larger $k_1$ lets repeated occurrences keep
+    increasing the score for longer. Typical values are between $1.2$ and $2.0$.
+    \item $b \in [0,1]$ controls \emph{length normalization}. With $b = 0$ document
+    length is ignored. With $b = 1$ the score is fully scaled by $l_d / L$.
+    A common default is $b = 0.75$.
+\end{itemize}
+
+
+\section*{Understanding the formula step by step}
+
+Notes from working through the formula by hand and in code (\texttt{src/bm25.ts}).
+Plain names are used next to the symbols: $\mathrm{tf}$ is the \emph{term frequency},
+$n$ is the \emph{document frequency} ($\mathrm{df}$ above), $N$ the number of documents,
+$l_d$ the length of the document, and $L$ the average length (\texttt{avgdl}).
+
+\subsection*{The sum is a loop}
+
+$\sum_{t \in q}$ means: for every word $t$ in the query, compute a number and add it to a running total.
+\begin{verbatim}
+let total = 0
+for (const word of query) {
+  total += idf(word) * normalizedTermFrequency(...)
+}
+\end{verbatim}
+A word the document does not contain contributes $0$, so it does not matter whether the loop skips it or not.
+
+\subsection*{The log counts halvings}
+
+$\log_2 x$ asks: how many times must $x$ be halved to reach $1$? So $\log_2 8 = 3$.
+It grows very slowly: $1{,}000$ needs about $10$ halvings, and $1{,}000{,}000$ (a thousand times more) only about $20$.
+The formula uses the natural log $\ln$ (base $e \approx 2.718$). The base only rescales the numbers; the shape is the same.
+
+\subsection*{Rarity (IDF)}
+
+A word found in nearly every document tells you nothing; a word found in a few documents narrows the results.
+\begin{itemize}
+    \item $n$ counts \emph{documents} that contain the word at least once, not total occurrences.
+    A document with ``cat'' fifty times still counts as $1$.
+    \item Raw $N/n$ is a bad score: with $N=1000$, a word in $1$ document scores $1000$ and a word in $5$ documents scores $200$.
+    Both are rare and useful, but one very rare word would swamp every other word in the query.
+    \item $\log$ compresses this. In halvings, $1$ document gives about $10$ and $5$ documents about $7.6$.
+\end{itemize}
+The version used in the code (and in Lucene) is
+\[
+\mathrm{IDF}(t) = \ln\!\left(1 + \frac{N - n + 0.5}{n + 0.5}\right).
+\]
+The $0.5$ avoids division by zero when $n=0$, and the outer $1+$ keeps the result from going negative.
+In the test collection ($N=6$): ``cat'' ($n=4$) gives $0.442$, ``dog'' ($n=2$) gives $1.030$, and an unseen word ($n=0$) gives $2.639$.
+That large value for an unseen word is harmless, because its $\mathrm{tf}$ is $0$ in every document (see below).
+
+\subsection*{Saturation ($k_1$)}
+
+Repeating a word should help, but each repeat less than the last.
+The simplest shape with that property is
+\[
+\frac{\mathrm{tf}}{\mathrm{tf} + k}.
+\]
+It is $0$ at $\mathrm{tf}=0$ and approaches $1$ but never exceeds it.
+BM25 multiplies it by $(k_1+1)$, so the ceiling is $k_1 + 1$ (here $2.2$ for $k_1=1.2$):
+\[
+\frac{\mathrm{tf}\,(k_1+1)}{\mathrm{tf} + k_1}.
+\]
+With $k_1 = 1.2$: $\mathrm{tf}=1$ gives $1.00$, $\mathrm{tf}=3$ gives $1.57$, and $\mathrm{tf}=100$ gives $2.17$.
+One hundred times more repeats raises the score about $2\times$.
+
+\begin{itemize}
+    \item $k_1 \to 0$: the score is the same for any $\mathrm{tf} \ge 1$. Only presence counts.
+    \item $k_1$ very large: the score is proportional to $\mathrm{tf}$, so repeats count like plain counting.
+\end{itemize}
+Note that $\mathrm{tf}$ is zero for a word the document lacks, so this part is $0$ whatever the IDF is.
+That is why the two parts are \emph{multiplied}, never added.
+
+\subsection*{Length normalization ($b$)}
+
+A long document contains any word more often by chance, so the same $\mathrm{tf}$ means less.
+Define
+\[
+\mathrm{ratio} = \frac{l_d}{L}, \qquad
+\mathrm{lengthFactor} = (1 - b) + b \cdot \mathrm{ratio}.
+\]
+A document of average length has $\mathrm{ratio}=1$ and $\mathrm{lengthFactor}=1$ for any $b$.
+It replaces the constant in the saturation term:
+\[
+\frac{\mathrm{tf}\,(k_1+1)}{\mathrm{tf} + k_1 \cdot \mathrm{lengthFactor}}.
+\]
+With $b=0$ the factor is always $1$ (length ignored); with $b=1$ it equals the ratio (full penalty).
+Worked example, $\mathrm{tf}=3$, $k_1=1.2$, $b=0.75$:
+
+\begin{center}
+\begin{tabular}{lcc}
+document length & $\mathrm{lengthFactor}$ & term score \\
+\hline
+average ($\mathrm{ratio}=1$) & $1$ & $1.571$ \\
+twice average ($\mathrm{ratio}=2$) & $1.75$ & $1.294$ \\
+half average ($\mathrm{ratio}=0.5$) & $0.625$ & $1.760$ \\
+\end{tabular}
+\end{center}
+
+$b=1$ is not always right: a long document may be long because it is a thorough article on the topic,
+and full penalty would unfairly push it down. $b=0$ has the opposite cost: a passing mention in a very long
+document scores the same as a focused short one. Values around $0.75$ are a compromise.
+
+\subsection*{Putting it together}
+
+For one query word in one document:
+\begin{verbatim}
+ratio        = docLength / avgdl
+lengthFactor = (1 - b) + b * ratio
+top          = tf * (k1 + 1)
+bottom       = tf + k1 * lengthFactor
+termScore    = idf(word) * (top / bottom)
+\end{verbatim}
+The document score is the sum of \texttt{termScore} over the query words.
+
+\subsection*{Experiments on a small collection}
+
+The test collection has seven documents, including a repeated-word spam document
+(``cat cat cat cat cat'', $5$ words) and a thorough $56$-word guide with ``cat'' nine times.
+Query ``cat'', $k_1=1.2$:
+
+\begin{center}
+\begin{tabular}{lccc}
+ & $b=0$ & $b=0.75$ & $b=1$ \\
+\hline
+cat guide (long, on topic) & 1st (0.727) & 2nd (0.597) & 3rd (0.564) \\
+spam (``cat'' $\times 5$, short) & 2nd (0.665) & 1st (0.739) & 1st (0.767) \\
+\end{tabular}
+\end{center}
+
+\begin{itemize}
+    \item The spam document wins at the defaults for two reasons: five repeats still score above two, and it is shorter than average, so $b$ gives it a bonus.
+    \item Setting $k_1 = 0.01$ and $b = 0$ removes both advantages. Every document containing ``cat'' then scores about $0.44$, which is just the IDF of ``cat''.
+    At that setting BM25 reduces to a weighted yes/no match: a document mentioning ``cat'' once in passing ties with an article about cats.
+    \item BM25 does not detect spam. Saturation only limits how much repetition helps.
+\end{itemize}
+
+\subsection*{Implementation map}
+
+\begin{center}
+\begin{tabular}{ll}
+\texttt{averageLength(docs)} & $L$ \\
+\texttt{termFrequency(word, doc)} & $\mathrm{tf}$ \\
+\texttt{docsContaining(word, docs)} & $n$ (documents, not occurrences) \\
+\texttt{idf(word, docs)} & $\ln(1 + (N-n+0.5)/(n+0.5))$ \\
+\texttt{normalizedTermFrequency(...)} & saturation and length part \\
+\texttt{score(query, doc, docs)} & the sum over query words \\
+\end{tabular}
+\end{center}
+
+Run with \texttt{bun src/index.ts <query> <k1> <b>}.
+
+
+\section*{BM25 in Elasticsearch and inverted indexes}
+
+\subsection*{Inverted index}
+
+BM25 needs only a few statistics per term, and an inverted index stores exactly those.
+The index maps each term to its \emph{postings list}: the documents that contain the term.
+Each posting holds the document ID and $\mathrm{tf}(t,d)$ (optionally also term positions).
+For example:
+\begin{verbatim}
+"transformer" -> [(doc 3, tf=2), (doc 7, tf=1), (doc 9, tf=5)]
+"ranking"     -> [(doc 1, tf=1), (doc 7, tf=3)]
+\end{verbatim}
+Every quantity in the formula can be read from this structure:
+\begin{itemize}
+    \item $\mathrm{df}(t)$ is the length of the postings list of $t$.
+    \item $\mathrm{tf}(t,d)$ is stored in the posting for $(t,d)$.
+    \item $N$, and $L$ (the average of the document lengths $l_d$), are
+    collection-level statistics kept alongside the index. The length $l_d$ of each document is stored once per document.
+\end{itemize}
+
+Because BM25 only scores documents containing at least one query term (the sum is over
+$t \in q \cap d$), a query only touches the postings lists of its own terms.
+Documents that match no query term are never visited, which makes scoring fast
+even for large collections.
+
+\subsection*{Elasticsearch}
+
+Elasticsearch is built on Lucene and uses BM25 as its default similarity for
+full-text fields. A \texttt{match} query works in two steps:
+the query text is analyzed into terms, then the postings lists of those terms are
+traversed and each matching document is scored with BM25 and summed over terms.
+
+The parameters $k_1$ and $b$ can be set per field in the index mapping
+(Elasticsearch defaults: $k_1 = 1.2$, $b = 0.75$):
+\begin{verbatim}
+PUT /my-index
+{
+  "settings": {
+    "index": {
+      "similarity": {
+        "my_bm25": { "type": "BM25", "k1": 1.2, "b": 0.75 }
+      }
+    }
+  },
+  "mappings": {
+    "properties": {
+      "text": { "type": "text", "similarity": "my_bm25" }
+    }
+  }
+}
+\end{verbatim}
+
+The implementation differs slightly from the formula above:
+\begin{itemize}
+    \item Lucene uses $\log\left(1 + \frac{N - \mathrm{df}(t) + 0.5}{\mathrm{df}(t) + 0.5}\right)$,
+    which is never negative, even for a term that appears in more than half of the documents.
+    \item The constant factor $(k_1 + 1)$ in the numerator is dropped. It scales all
+    scores equally, so the ranking is unchanged.
+    \item Document length is stored in a compressed form, so $l_d$ is approximate.
+    \item Statistics such as $N$ and $\mathrm{df}(t)$ are computed per shard by default,
+    so scores can differ slightly between shards. The search type
+    \texttt{dfs\_query\_then\_fetch} collects global statistics first, at extra cost.
+\end{itemize}
+
+\subsection*{Inverted indexes in adtech}
+
+Inverted indexes are also used outside text search. In ad serving, the index is
+built over the \emph{ads} instead of over documents, and the ad request plays the role of the query.
+\begin{itemize}
+    \item \textbf{Index.} Each targeting attribute value maps to the ads that target it, for example
+    \texttt{country=DE}, \texttt{device=mobile} or \texttt{interest=cycling}.
+    \item \textbf{Query.} An ad request carries the attributes of the user and the page.
+    Each of them is looked up, and the postings lists are combined to find the ads whose targeting
+    matches the request.
+    \item \textbf{Matching.} Targeting rules are usually boolean (for example, country is DE
+    \emph{and} device is mobile), so an ad matches only if all of its conditions are satisfied. Lists are
+    intersected or merged rather than summed as in BM25.
+    \item \textbf{Filtering.} The request then passes through a chain of filters that remove ads that
+    cannot be served for this request, for example the wrong country, or an ad that has already been shown
+    to this user the maximum number of times (frequency cap). Each filter is a yes/no check, so an ad is
+    dropped as soon as one fails. Some filters need per-user state (such as the impression count) that
+    is not stored in the inverted index and is looked up at request time.
+    \item \textbf{Ranking.} The ads that survive filtering are the candidates. A second stage then ranks them,
+    typically by bid and predicted click probability, and the winner is displayed.
+\end{itemize}
+
+The same idea applies in both cases: the inverted index narrows millions of items
+down to a small set of candidates cheaply, and a more expensive scoring function
+is applied only to those candidates.
+
+\end{document}
