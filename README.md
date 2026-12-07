@@ -37,6 +37,19 @@ bun run start cat 0.01 0     # almost no repeat or length effect
 
 To try your own data, edit the `raw` array in `src/index.ts`.
 
+## Web visualizer
+
+An interactive page that ranks the sample documents live as you change the query, `k1` and `b`, shows every step of the calculation for one document, and plots the IDF, saturation and length-penalty curves. It runs the same functions as `src/bm25.ts`.
+
+```sh
+bun run web          # dev server with hot reload
+bun run web:build    # static site in dist/
+```
+
+The state (query, `k1`, `b`, documents, selected doc) lives in the URL, so "Copy link" shares an exact setup.
+
+Pushing to `main` deploys `dist/` to GitHub Pages through `.github/workflows/pages.yml`. One-time setup: in the repo settings, set Pages > Source to "GitHub Actions".
+
 ## Code
 
 `src/bm25.ts`:
@@ -57,6 +70,8 @@ To try your own data, edit the `raw` array in `src/index.ts`.
 | Script | Does |
 |---|---|
 | `bun run start` | Run the ranking demo |
+| `bun run web` | Serve the visualizer with hot reload |
+| `bun run web:build` | Build the visualizer into `dist/` |
 | `bun run typecheck` | Type-check with `tsc --noEmit` |
 | `bun run docs` | Rebuild `docs/bm25.pdf` with Tectonic |
 

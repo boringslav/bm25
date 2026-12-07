@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>BM25 visualizer</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <header>
+      <h1>BM25 visualizer</h1>
+      <p class="lede">
+        Score = Σ over query words of <b>IDF</b> (how rare the word is) ×
+        <b>match</b> (repeats, saturated by <code>k1</code>, and length, penalized by <code>b</code>).
+        Change anything below and every number updates.
+      </p>
+    </header>
+
+    <main>
+      <section class="controls card">
+        <label class="field">
+          <span>Query</span>
+          <input id="query" type="text" autocomplete="off" spellcheck="false" />
+        </label>
+
+        <label class="field">
+          <span>k1 <output id="k1-out"></output></span>
+          <input id="k1" type="range" min="0" max="5" step="0.05" />
+          <small>Saturation. Low: repeats stop mattering fast. High: closer to plain counting.</small>
+        </label>
+
+        <label class="field">
+          <span>b <output id="b-out"></output></span>
+          <input id="b" type="range" min="0" max="1" step="0.01" />
+          <small>Length penalty. 0: ignore length. 1: full penalty.</small>
+        </label>
+
+        <div class="buttons">
+          <button id="reset" type="button">Reset to defaults</button>
+          <button id="share" type="button">Copy link</button>
+        </div>
+
+        <details>
+          <summary>Documents (one per line)</summary>
+          <textarea id="docs" rows="6" spellcheck="false"></textarea>
+        </details>
+
+        <p id="stats" class="stats"></p>
+      </section>
+
+      <section class="card">
+        <h2>Ranking</h2>
+        <p class="hint">
+          Bar length is the score. Each colored segment is one query word's contribution.
+          Click a document to see the full calculation.
+        </p>
+        <div id="legend" class="legend"></div>
+        <ol id="ranking" class="ranking"></ol>
+      </section>
+
+      <section class="card">
+        <h2>Calculation for <span id="detail-title"></span></h2>
+        <div id="detail"></div>
+      </section>
+
+      <section class="card">
+        <h2>Per word: IDF (rarity)</h2>
+        <p class="hint">
+          IDF = ln(1 + (N − n + 0.5) / (n + 0.5)). N = number of docs, n = docs containing
+          the word. Dots are the query words in this collection.
+        </p>
+        <div id="idf-chart" class="chart"></div>
+      </section>
+
+      <section class="card">
+        <h2>Saturation: match vs repeats (k1)</h2>
+        <p class="hint">
+          Match = tf·(k1+1) / (tf + k1·lengthFactor), shown for a doc of average length.
+          It never goes past k1 + 1, so the 10th repeat adds far less than the 1st. Faint lines: k1 = 0.5, 2 and 5 for comparison. Dots are the selected doc's query words.
+        </p>
+        <div id="sat-chart" class="chart"></div>
+      </section>
+
+      <section class="card">
+        <h2>Length penalty (b)</h2>
+        <p class="hint">
+          lengthFactor = (1 − b) + b · (docLength / avgdl). Above 1 lowers the match, below 1
+          raises it. Dots are the documents. Faint lines: b = 0 (flat) and b = 1.
+        </p>
+        <div id="len-chart" class="chart"></div>
+      </section>
+    </main>
+
+    <footer>
+      Uses the same functions as <code>src/bm25.ts</code>.
+    </footer>
+
+    <script type="module" src="./app.ts"></script>
+  </body>
+</html>
