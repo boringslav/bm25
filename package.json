@@ -11,9 +11,9 @@
   },
   "scripts": {
     "start": "bun src/index.ts",
-    "web": "bun web/index.html",
-    "web:build": "bun build web/index.html --outdir dist --minify",
+    "web": "bun 'web/*.html'",
+    "web:build": "bun build web/index.html web/metrics.html --outdir dist --minify",
     "typecheck": "tsc --noEmit",
-    "docs": "tectonic -X compile docs/bm25.tex --synctex --keep-logs --outdir docs"
+    "docs": "tectonic -X compile docs/bm25.tex --outdir docs && tectonic -X compile docs/metrics.tex --outdir docs"
   }
 }

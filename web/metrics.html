@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ranking metrics playground</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap"
+    />
+    <link rel="stylesheet" href="./metrics.css" />
+    <link rel="stylesheet" href="./nav.css" />
+  </head>
+  <body>
+    <nav class="site" aria-label="Pages">
+      <span class="brand">Search ranking, step by step</span>
+      <span class="links">
+        <a href="./">BM25 scoring</a>
+        <a href="./metrics" aria-current="page">Ranking metrics</a>
+      </span>
+    </nav>
+
+    <header class="band">
+      <div class="wrap">
+        <h1>Ranking metrics playground</h1>
+        <p class="lead">
+          Click a result to mark it relevant. Every score recalculates and shows its arithmetic, so you
+          can see what each metric notices and what it misses.
+        </p>
+
+        <div class="main">
+          <section aria-label="Ranked results">
+            <div class="tabs" role="tablist" id="tabs"></div>
+            <div class="list" id="list"></div>
+            <p class="note">Sample results for the query "cat". The pink bar shows the points each position can give.</p>
+          </section>
+
+          <aside class="panel">
+            <div class="ctl">
+              <span class="lbl">How fast points shrink with position</span>
+              <div class="seg" id="rule">
+                <button type="button" data-r="P">Rule P<br /><small>1 / position</small></button>
+                <button type="button" data-r="Q">Rule Q<br /><small>falls slowly</small></button>
+                <button type="button" data-r="S">Rule S<br /><small>no drop</small></button>
+              </div>
+            </div>
+            <div class="pair">
+              <div class="ctl">
+                <span class="lbl" id="kl">k: results the user reads</span>
+                <div class="step" role="group" aria-labelledby="kl">
+                  <button type="button" id="km" aria-label="Fewer">−</button>
+                  <output id="kv"></output>
+                  <button type="button" id="kp" aria-label="More">+</button>
+                </div>
+              </div>
+              <div class="ctl">
+                <span class="lbl" id="rl">Relevant docs that exist</span>
+                <div class="step" role="group" aria-labelledby="rl">
+                  <button type="button" id="rm" aria-label="Fewer">−</button>
+                  <output id="rv"></output>
+                  <button type="button" id="rp" aria-label="More">+</button>
+                </div>
+                <span class="hint" id="rh"></span>
+              </div>
+            </div>
+            <div class="ctl">
+              <span class="lbl">Load an example from the lesson</span>
+              <div class="chips" id="presets"></div>
+              <div class="chips">
+                <button type="button" class="chip go" id="best">Sort relevant to the top</button>
+                <button type="button" class="chip" id="clear">Clear</button>
+              </div>
+            </div>
+            <div class="scores" id="scores"></div>
+          </aside>
+        </div>
+      </div>
+    </header>
+
+    <section class="band mrr">
+      <div class="wrap">
+        <h2>MRR (Mean Reciprocal Rank): one number for many queries</h2>
+        <p class="lead">
+          Each query gets its RR (Reciprocal Rank). MRR is their average. Switch queries with the tabs
+          above and edit them.
+        </p>
+        <div class="qs" id="qs"></div>
+        <div class="total"><span class="big" id="mrr"></span><code id="mrrc"></code></div>
+      </div>
+    </section>
+
+    <section class="band">
+      <div class="wrap two">
+        <div>
+          <h2>What each score looks at</h2>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr><th>Score</th><th>Order?</th><th>Every relevant result?</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>Found (yes / no)</td><td>no</td><td>no, one is enough</td></tr>
+                <tr><td>RR / MRR (Reciprocal Rank / Mean Reciprocal Rank)</td><td class="y">yes</td><td>no, only the first</td></tr>
+                <tr><td>Recall@k</td><td>no</td><td class="y">yes</td></tr>
+                <tr><td>DCG@k (Discounted Cumulative Gain)</td><td class="y">yes</td><td class="y">yes</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="note">Try it: load System B, then System C. Watch which scores change and which stay the same.</p>
+        </div>
+        <div class="ask">
+          <h2>Your turn: the "n" in nDCG</h2>
+          <p>Load <b>Query X</b>, then <b>Query Y</b>. Both are perfect answers.</p>
+          <ol>
+            <li>What is the DCG of each? Why are they different?</li>
+            <li>If you average them like MRR, what goes wrong?</li>
+            <li>
+              Press <b>Sort relevant to the top</b> on any query. What does that DCG tell you? How could you
+              use it so that "perfect" always scores 1?
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <footer class="band foot">
+      <div class="wrap">The written explanation is in <code>docs/metrics.pdf</code>.</div>
+    </footer>
+
+    <script type="module" src="./metrics.ts"></script>
+  </body>
+</html>

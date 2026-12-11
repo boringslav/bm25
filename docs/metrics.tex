@@ -1,0 +1,201 @@
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage[margin=1.1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[sfdefault]{FiraSans}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{parskip}
+\usepackage{xcolor}
+\usepackage{microtype}
+
+\definecolor{muted}{gray}{0.4}
+\titleformat{\section}{\Large\bfseries}{}{0pt}{}
+\titleformat{\subsection}{\large\bfseries}{}{0pt}{}
+\titlespacing*{\section}{0pt}{2em}{0.6em}
+\titlespacing*{\subsection}{0pt}{1.4em}{0.4em}
+\setlist[itemize]{itemsep=0.4em, topsep=0.4em}
+\setlength{\parskip}{0.8em}
+\sloppy
+\pagestyle{empty}
+
+% A result row: Y = relevant, N = not relevant
+\newcommand{\yes}{\textbf{\color{teal}yes}}
+\newcommand{\no}{{\color{muted}no}}
+
+\begin{document}
+
+{\fontsize{26}{30}\selectfont\bfseries Ranking Metrics\par}
+{\color{muted}How to tell whether a ranking is good: Recall, MRR and DCG\par}
+\vspace{1em}
+\hrule
+\vspace{0.5em}
+
+BM25 (Best Matching 25) gives every document a score and sorts them.
+These metrics answer the next question: \emph{is that order any good?}
+They are worked out here step by step, in plain words first and with real numbers.
+
+\section*{What you need before you can measure}
+
+A metric compares the ranking with the truth. So for every test query you need a list of
+which documents are \emph{really} relevant. People write this list by hand.
+It is called the \emph{relevance judgments} (or \emph{qrels}, short for \emph{query relevance}).
+\texttt{rank()} cannot produce it: BM25 only knows words, not what the user wanted.
+
+Words used below:
+\begin{itemize}
+    \item \textbf{Query}: one whole search, for example \texttt{"cat dog"}. One query gives one ranked list.
+    \item \textbf{Position}: place in the ranked list, starting at $1$ for the top.
+    \item \textbf{Relevant}: the document is on the judgments list for this query (marked \yes).
+    \item $k$: how many results from the top we look at (the user reads only the top $k$).
+\end{itemize}
+
+\section*{``Was it found?'' is not enough}
+
+Two systems, one relevant document:
+
+\begin{center}
+\begin{tabular}{lccc}
+position & 1 & 2 & 3 \\
+\hline
+System A & \no & \no & \yes \\
+System B & \yes & \no & \no \\
+\end{tabular}
+\end{center}
+
+Both found it, so ``was it found in the top 3?'' gives both the same answer.
+But a user reads from the top: with A they read two useless results first.
+\textbf{Position matters}, and every metric below is a different way of counting it.
+
+\section*{RR and MRR (Reciprocal Rank, Mean Reciprocal Rank)}
+
+\subsection*{One query: Reciprocal Rank}
+
+Look only at the \emph{first} relevant result:
+\[
+\mathrm{RR} = \frac{1}{\text{position of the first relevant result}}
+\qquad (0 \text{ if none is found})
+\]
+\begin{center}
+\begin{tabular}{lccccc}
+first relevant at & 1 & 2 & 3 & 10 & never \\
+\hline
+RR & $1$ & $0.5$ & $0.33$ & $0.1$ & $0$ \\
+\end{tabular}
+\end{center}
+Why $1/\text{position}$ and not halving ($1, 0.5, 0.25, \dots$)? Halving drops too fast:
+position $10$ would be worth $0.002$, almost the same as never found.
+
+\subsection*{Many queries: Mean Reciprocal Rank}
+
+Take the RR of every query, then the average:
+\[
+\mathrm{MRR} = \frac{\mathrm{RR}_1 + \mathrm{RR}_2 + \dots + \mathrm{RR}_Q}{Q}
+\qquad (Q = \text{number of queries})
+\]
+Example: first relevant at positions $1$, $2$ and never found:
+$(1 + 0.5 + 0) / 3 = 0.5$.
+
+Average the RR values, not the positions. Positions would make lower better,
+and ``never found'' would have no number.
+
+\textbf{Blind spot:} MRR stops at the first relevant result. Everything after it is ignored.
+
+\section*{Recall@k}
+
+A query can have several relevant documents. Count how many of them made it into the top $k$:
+\[
+\mathrm{Recall@}k = \frac{\text{relevant documents in the top } k}{\text{all relevant documents that exist}}
+\]
+Example with $3$ relevant documents, $k = 5$:
+\begin{center}
+\begin{tabular}{lccccccc}
+position & 1 & 2 & 3 & 4 & 5 & RR & Recall@5 \\
+\hline
+System A & \yes & \no & \no & \no & \no & $1$ & $1/3$ \\
+System B & \yes & \yes & \yes & \no & \no & $1$ & $3/3 = 1$ \\
+System C & \no & \no & \yes & \yes & \yes & $0.33$ & $3/3 = 1$ \\
+\end{tabular}
+\end{center}
+A and B have the same RR, but different Recall. MRR and Recall answer different questions.
+
+\textbf{Blind spot:} Recall ignores order inside the top $k$, so B and C look the same.
+
+\section*{DCG (Discounted Cumulative Gain)}
+
+We want both: count \emph{every} relevant result, but give less credit further down.
+\begin{itemize}
+    \item \textbf{Gain}: the points a relevant result gives ($1$; a non-relevant one gives $0$).
+    \item \textbf{Discounted}: the points shrink with the position.
+    \item \textbf{Cumulative}: add them all up.
+\end{itemize}
+\[
+\mathrm{DCG@}k = \text{sum of } \mathrm{discount}(\text{position}) \text{ for every relevant result in the top } k
+\]
+
+\subsection*{Choosing the discount}
+
+\begin{center}
+\begin{tabular}{lccccc}
+position & 1 & 2 & 3 & 4 & 5 \\
+\hline
+Rule P: $1/\text{position}$ & $1.00$ & $0.50$ & $0.33$ & $0.25$ & $0.20$ \\
+Rule Q: $1/\log_2(\text{position}+1)$ & $1.00$ & $0.63$ & $0.50$ & $0.43$ & $0.39$ \\
+Rule S: no discount & $1$ & $1$ & $1$ & $1$ & $1$ \\
+\end{tabular}
+\end{center}
+
+\begin{itemize}
+    \item Rule P falls too fast: reading one extra line does not make a result half as useful.
+    \item Rule S never falls, so DCG just counts what was found: divided by the number of relevant documents, it \emph{is} Recall.
+    \item Rule Q falls slowly. It uses the $\log$ from the BM25 notes (``how many halvings''), which grows slowly,
+    so the discount shrinks slowly. This is the standard DCG discount.
+\end{itemize}
+
+The rules are a dial: Rule P is close to MRR (mostly the top matters), Rule S is Recall (position does not matter),
+and Rule Q sits in between.
+
+With Rule Q:
+\[
+\text{B: } 1.00 + 0.63 + 0.50 = 2.13
+\qquad
+\text{C: } 0.50 + 0.43 + 0.39 = 1.32
+\]
+B still wins, but C is not punished as hard as with Rule P ($1.83$ vs $0.78$).
+
+\section*{Open question: the ``n'' in nDCG}
+
+Two queries, both answered perfectly:
+\begin{center}
+\begin{tabular}{lcccc}
+ & relevant that exist & 1 & 2 & 3 \\
+\hline
+Query X & 1 & \yes & \no & \no \\
+Query Y & 3 & \yes & \yes & \yes \\
+\end{tabular}
+\end{center}
+\begin{itemize}
+    \item What is the DCG of X, and of Y?
+    \item Both are perfect, but the numbers differ. What goes wrong if you average them, as MRR does?
+    \item How can you change the score so that ``perfect'' is always $1$?
+    Hint: what is the \emph{best possible} DCG for each query?
+\end{itemize}
+\emph{(To be filled in once answered.)}
+
+\section*{Summary}
+
+\begin{center}
+\begin{tabular}{lll}
+metric & looks at order? & looks at every relevant result? \\
+\hline
+Found in top $k$ (yes/no) & no & no (one is enough) \\
+RR / MRR & yes & no (only the first) \\
+Recall@$k$ & no & yes \\
+DCG@$k$ & yes & yes \\
+\end{tabular}
+\end{center}
+
+Playground: \texttt{https://boringslav.github.io/bm25/metrics} (or \texttt{bun run web} locally).
+
+\end{document}
