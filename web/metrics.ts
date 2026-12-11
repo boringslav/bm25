@@ -98,7 +98,7 @@ function render() {
     html += `<button type="button" class="row${read ? "" : " unread"}" aria-pressed="${on}" data-i="${i}">
       <span class="pos">${p}</span>
       <span><span class="doc"><span class="mark" aria-hidden="true">${on ? "✓" : ""}</span><span>${docs[i]}</span></span>
-      <span class="bar" style="display:block"><i style="width:${pts * 100}%"></i></span></span>
+      <span class="bar"><i style="width:${pts * 100}%"></i></span></span>
       <span class="pts">${on && read ? "+" + f2(pts) : read ? "0" : "unread"}</span>
     </button>`;
     if (p === st.k && p < N) html += `<div class="cut">user stops reading here (k = ${st.k})</div>`;
@@ -114,13 +114,13 @@ function render() {
   $("rh").textContent = n ? `At least ${n}, because you marked ${n}.` : "";
 
   $("scores").innerHTML = `
-    <div class="score"><span class="name">Found?</span><span class="full">any relevant in top ${st.k}</span>
+    <div class="fig"><span class="name">Found?</span><span class="full">any relevant in top ${st.k}</span>
       <span class="big">${c.hits.length ? "yes" : "no"}</span><code>${c.hits.length} relevant in top ${st.k}</code></div>
-    <div class="score"><span class="name">RR</span><span class="full">Reciprocal Rank</span>
+    <div class="fig"><span class="name">RR</span><span class="full">Reciprocal Rank</span>
       <span class="big">${f2(c.rr)}</span><code>${c.first ? `first relevant at ${c.first} → 1 / ${c.first}` : "none in top k → 0"}</code></div>
-    <div class="score" style="grid-column:1/-1"><span class="name">Recall@${st.k}</span><span class="full">relevant in top ${st.k} / all relevant that exist</span>
+    <div class="fig wide"><span class="name">Recall@${st.k}</span><span class="full">relevant in top ${st.k} / all relevant that exist</span>
       <span class="big">${f2(c.recall)}</span><code>${c.hits.length} / ${q.R} = ${f2(c.recall)}</code></div>
-    <div class="score dcg"><span class="name">DCG@${st.k}</span><span class="full">Discounted Cumulative Gain · points = ${ruleText[st.rule]}</span>
+    <div class="fig wide dcg"><span class="name">DCG@${st.k}</span><span class="full">Discounted Cumulative Gain · points = ${ruleText[st.rule]}</span>
       <span class="big">${f2(c.dcg)}</span><code>${c.parts.length ? c.parts.map(f2).join(" + ") + " = " + f2(c.dcg) : "no relevant results in top k → 0"}</code></div>`;
 
   const all = st.qs.map(calc);

@@ -10,7 +10,8 @@ import {
 import { sampleDocs } from "../src/sample";
 
 const DEFAULTS = { query: "cat dog", k1: 1.2, b: 0.75, docs: sampleDocs.join("\n") };
-const COLORS = ["#2a78d6", "#e8743b", "#19a979", "#c94fa8", "#d6a72a", "#6c5ce7", "#13a4b4", "#b5533c"];
+/** One colour per query word. Pink first, then hues that read on both the ice and the dark band. */
+const COLORS = ["#ff2e7e", "#1b9ac2", "#f0a020", "#7a5cff", "#1aa37a", "#f06a2a", "#c03ad6", "#6b8a96"];
 
 type State = { query: string; k1: number; b: number; docs: string; selected: number };
 
@@ -118,9 +119,12 @@ function highlight(raw: string, color: Map<string, string>): string {
 // ---------- rendering ----------
 
 function renderStats(m: Model) {
+  const fig = (name: string, value: string, full: string) =>
+    `<div class="fig"><span class="name">${name}</span><span class="big">${value}</span><span class="full">${full}</span></div>`;
   $("stats").innerHTML =
-    `N = <b>${m.N}</b> docs · avgdl = <b>${f(m.avgdl, 2)}</b> words · query words = ` +
-    (m.query.length ? `<b>${esc(JSON.stringify(m.query))}</b>` : "<i>none</i>");
+    fig("N", String(m.N), "documents") +
+    fig("avgdl", f(m.avgdl, 1), "average words per doc") +
+    fig("Query", String(m.query.length), m.query.length ? esc(m.query.join(" · ")) : "no words yet");
 }
 
 function renderLegend(m: Model) {
@@ -191,27 +195,27 @@ function renderDetail(m: Model) {
         <h3><i class="dot" style="background:${w.color}"></i>${esc(w.word)}</h3>
         <p>${idfLine}</p>
         <p>${matchLine}</p>
-        <p>contribution = IDF × match${times} = <b>${f(w.contribution)}</b></p>
+        <p class="result">contribution = IDF × match${times} = <b>${f(w.contribution)}</b></p>
       </div>`;
     })
     .join("");
 
   $("detail").innerHTML = `
-    <div class="text big">${highlight(r.raw, m.color)}</div>
+    <div class="doctext">${highlight(r.raw, m.color)}</div>
     <div class="steps">
       <div class="step">
         <h3>Length (same for every word in this doc)</h3>
         <p>ratio = docLength / avgdl = ${r.tokens.length} / ${f(m.avgdl, 2)} = <b>${f(ratio)}</b></p>
         <p>lengthFactor = (1 − ${f(b, 2)}) + ${f(b, 2)}·${f(ratio)} = <b>${f(lengthFactor)}</b>
-          <span class="muted">${lengthFactor > 1 ? "(longer than average: penalized)" : lengthFactor < 1 ? "(shorter than average: boosted)" : "(neutral)"}</span></p>
+          <span class="hint">${lengthFactor > 1 ? "(longer than average: penalized)" : lengthFactor < 1 ? "(shorter than average: boosted)" : "(neutral)"}</span></p>
       </div>
       ${steps}
     </div>
-    <table>
+    <div class="scroll"><table class="calc">
       <thead><tr><th>word</th><th>tf</th><th>n / N</th><th>IDF</th><th>match</th><th>IDF × match</th></tr></thead>
       <tbody>${rows}</tbody>
-      <tfoot><tr><td colspan="5">score = sum</td><td><b>${f(r.score)}</b></td></tr></tfoot>
-    </table>`;
+      <tfoot><tr><td colspan="5">score = sum of contributions</td><td><b>${f(r.score)}</b></td></tr></tfoot>
+    </table></div>`;
 }
 
 // ---------- SVG charts ----------
@@ -275,12 +279,26 @@ function chart(spec: ChartSpec): string {
     })
     .join("");
 
-  const dots = (spec.dots ?? [])
-    .map(
-      (d) => `<g><circle cx="${sx(d.x)}" cy="${sy(d.y)}" r="5" fill="${d.color}" stroke="var(--bg)" stroke-width="1.5"/>
-        <text class="dotlabel" ${sx(d.x) > W * 0.7 ? `x="${sx(d.x) - 7}" text-anchor="end"` : `x="${sx(d.x) + 7}"`} y="${sy(d.y) - 7}">${esc(d.label)}</text>
-        <title>${esc(d.label)}</title></g>`,
-    )
+  // Dots on the same spot share one label; a label that would overlap an earlier one moves down a line.
+  const merged = new Map<string, Dot>();
+  for (const d of spec.dots ?? []) {
+    const key = `${Math.round(sx(d.x))},${Math.round(sy(d.y))}`;
+    const prev = merged.get(key);
+    merged.set(key, prev ? { ...prev, label: `${prev.label}, ${d.label}` } : d);
+  }
+  const placed: { x: number; y: number; w: number }[] = [];
+  const dots = [...merged.values()]
+    .map((d) => {
+      const cx = sx(d.x), cy = sy(d.y);
+      const w = d.label.length * 6.5;
+      let ly = cy - 7;
+      while (placed.some((p) => Math.abs(p.x - cx) < (p.w + w) / 2 + 8 && Math.abs(p.y - ly) < 14)) ly += 15;
+      placed.push({ x: cx, y: ly, w });
+      const lx = cx > W * 0.7 ? `x="${cx - 7}" text-anchor="end"` : `x="${cx + 7}"`;
+      return `<g><circle cx="${cx}" cy="${cy}" r="5" fill="${d.color}" stroke="var(--card)" stroke-width="1.5"/>
+        <text class="dotlabel" ${lx} y="${ly}">${esc(d.label)}</text>
+        <title>${esc(d.label)}</title></g>`;
+    })
     .join("");
 
   const legend = spec.series
@@ -314,7 +332,7 @@ function renderIdfChart(m: Model) {
     yMax: Math.max(idfOf(0) * 1.1, 0.5),
     xLabel: "n = docs containing the word",
     yLabel: "IDF",
-    series: [{ fn: idfOf, color: "var(--fg)", label: `IDF for N = ${N}` }],
+    series: [{ fn: idfOf, color: "var(--ink)", label: `IDF for N = ${N}` }],
     dots: m.unique.map((w) => {
       const n = docsContaining(w, m.docs);
       return { x: n, y: idfOf(n), color: m.color.get(w)!, label: `${w} (n=${n})` };
@@ -332,15 +350,15 @@ function renderSaturationChart(m: Model) {
   const series: Series[] = [
     ...[0.5, 2, 5].filter((kk) => Math.abs(kk - k1) > 0.05).map((kk) => ({
       fn: at(m.avgdl, kk),
-      color: "var(--muted)",
+      color: "var(--soft)",
       label: `k1 = ${kk}`,
       faint: true,
     })),
-    { fn: () => k1 + 1, color: "var(--muted)", label: `ceiling k1 + 1 = ${f(k1 + 1, 2)}`, dashed: true },
-    { fn: at(m.avgdl), color: "var(--fg)", label: `average-length doc (k1 = ${f(k1, 2)})` },
+    { fn: () => k1 + 1, color: "var(--soft)", label: `ceiling k1 + 1 = ${f(k1 + 1, 2)}`, dashed: true },
+    { fn: at(m.avgdl), color: "var(--ink)", label: `average-length doc (k1 = ${f(k1, 2)})` },
   ];
   if (r && Math.abs(docLen - m.avgdl) > 1e-9) {
-    series.push({ fn: at(docLen), color: "var(--accent)", label: `doc #${r.i} (${docLen} words)` });
+    series.push({ fn: at(docLen), color: "var(--pink)", label: `doc #${r.i} (${docLen} words)` });
   }
 
   $("sat-chart").innerHTML = chart({
@@ -370,14 +388,14 @@ function renderLengthChart(m: Model) {
     yLabel: "lengthFactor",
     vlines: [{ x: 1, label: "average length" }],
     series: [
-      { fn: lf(0), color: "var(--muted)", label: "b = 0", faint: true },
-      { fn: lf(1), color: "var(--muted)", label: "b = 1", faint: true },
-      { fn: lf(b), color: "var(--fg)", label: `b = ${f(b, 2)}` },
+      { fn: lf(0), color: "var(--soft)", label: "b = 0", faint: true },
+      { fn: lf(1), color: "var(--soft)", label: "b = 1", faint: true },
+      { fn: lf(b), color: "var(--ink)", label: `b = ${f(b, 2)}` },
     ],
     dots: ratios.map((ratio, i) => ({
       x: ratio,
       y: lf(b)(ratio),
-      color: i === active ? "var(--accent)" : "var(--muted)",
+      color: i === active ? "var(--pink)" : "var(--soft)",
       label: `#${i}`,
     })),
   });

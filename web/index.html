@@ -4,8 +4,14 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>BM25 visualizer</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap"
+    />
+    <link rel="stylesheet" href="./theme.css" />
     <link rel="stylesheet" href="./style.css" />
-    <link rel="stylesheet" href="./nav.css" />
   </head>
   <body>
     <nav class="site" aria-label="Pages">
@@ -15,92 +21,111 @@
         <a href="./metrics">Ranking metrics</a>
       </span>
     </nav>
-    <header>
-      <h1>BM25 visualizer</h1>
-      <p class="lede">
-        Score = Σ over query words of <b>IDF</b> (how rare the word is) ×
-        <b>match</b> (repeats, saturated by <code>k1</code>, and length, penalized by <code>b</code>).
-        Change anything below and every number updates.
-      </p>
+
+    <header class="band">
+      <div class="wrap">
+        <h1>BM25 scoring</h1>
+        <p class="lead">
+          A document's score is the sum, over each query word, of <b>IDF</b> (how rare the word is) times
+          <b>match</b> (how often it repeats, saturated by <code>k1</code>, and how long the document is,
+          penalized by <code>b</code>). Change anything and every number updates.
+        </p>
+
+        <div class="hero">
+          <section class="card" aria-labelledby="rank-h">
+            <div class="rank-head">
+              <h2 id="rank-h">Ranking</h2>
+              <div id="legend" class="legend"></div>
+            </div>
+            <p class="hint">
+              Bar length is the score. Each coloured part is one query word's share. Click a document to
+              see its full calculation.
+            </p>
+            <ol id="ranking" class="ranking"></ol>
+          </section>
+
+          <aside class="panel sticky">
+            <label class="ctl">
+              <span class="lbl">Query</span>
+              <input id="query" type="text" autocomplete="off" spellcheck="false" />
+            </label>
+
+            <label class="ctl">
+              <span class="lbl">k1: saturation <output id="k1-out"></output></span>
+              <input id="k1" type="range" min="0" max="5" step="0.05" />
+              <span class="hint">Low: repeats stop mattering fast. High: closer to plain counting.</span>
+            </label>
+
+            <label class="ctl">
+              <span class="lbl">b: length penalty <output id="b-out"></output></span>
+              <input id="b" type="range" min="0" max="1" step="0.01" />
+              <span class="hint">0: ignore length. 1: full penalty.</span>
+            </label>
+
+            <div class="chips">
+              <button id="reset" type="button" class="chip">Reset to defaults</button>
+              <button id="share" type="button" class="chip go">Copy link</button>
+            </div>
+
+            <div id="stats" class="figs"></div>
+
+            <details class="card docs">
+              <summary>Edit the documents (one per line)</summary>
+              <textarea id="docs" rows="7" spellcheck="false"></textarea>
+            </details>
+          </aside>
+        </div>
+      </div>
     </header>
 
-    <main>
-      <section class="controls card">
-        <label class="field">
-          <span>Query</span>
-          <input id="query" type="text" autocomplete="off" spellcheck="false" />
-        </label>
-
-        <label class="field">
-          <span>k1 <output id="k1-out"></output></span>
-          <input id="k1" type="range" min="0" max="5" step="0.05" />
-          <small>Saturation. Low: repeats stop mattering fast. High: closer to plain counting.</small>
-        </label>
-
-        <label class="field">
-          <span>b <output id="b-out"></output></span>
-          <input id="b" type="range" min="0" max="1" step="0.01" />
-          <small>Length penalty. 0: ignore length. 1: full penalty.</small>
-        </label>
-
-        <div class="buttons">
-          <button id="reset" type="button">Reset to defaults</button>
-          <button id="share" type="button">Copy link</button>
-        </div>
-
-        <details>
-          <summary>Documents (one per line)</summary>
-          <textarea id="docs" rows="6" spellcheck="false"></textarea>
-        </details>
-
-        <p id="stats" class="stats"></p>
-      </section>
-
-      <section class="card">
-        <h2>Ranking</h2>
-        <p class="hint">
-          Bar length is the score. Each colored segment is one query word's contribution.
-          Click a document to see the full calculation.
-        </p>
-        <div id="legend" class="legend"></div>
-        <ol id="ranking" class="ranking"></ol>
-      </section>
-
-      <section class="card">
-        <h2>Calculation for <span id="detail-title"></span></h2>
+    <section class="band night" aria-labelledby="detail-h">
+      <div class="wrap">
+        <h2 id="detail-h">Calculation for <span id="detail-title"></span></h2>
         <div id="detail"></div>
-      </section>
+      </div>
+    </section>
 
-      <section class="card">
-        <h2>Per word: IDF (rarity)</h2>
-        <p class="hint">
-          IDF = ln(1 + (N − n + 0.5) / (n + 0.5)). N = number of docs, n = docs containing
-          the word. Dots are the query words in this collection.
-        </p>
-        <div id="idf-chart" class="chart"></div>
-      </section>
+    <section class="band" aria-labelledby="curves-h">
+      <div class="wrap">
+        <h2 id="curves-h">The three curves behind the score</h2>
+        <p class="lead">Dots mark the current query words and documents.</p>
+        <div class="charts">
+          <figure class="card">
+            <h3>IDF: rarity</h3>
+            <p class="hint">
+              IDF = ln(1 + (N − n + 0.5) / (n + 0.5)). N is the number of documents, n the number that
+              contain the word.
+            </p>
+            <div id="idf-chart" class="chart"></div>
+          </figure>
+          <figure class="card">
+            <h3>Saturation: match vs repeats (k1)</h3>
+            <p class="hint">
+              match = tf·(k1+1) / (tf + k1·lengthFactor). It never passes k1 + 1, so the 10th repeat adds
+              far less than the 1st. Faint lines: other k1 values.
+            </p>
+            <div id="sat-chart" class="chart"></div>
+          </figure>
+          <figure class="card wide">
+            <div>
+              <h3>Length penalty (b)</h3>
+              <p class="hint">
+                lengthFactor = (1 − b) + b · (docLength / avgdl). Above 1 lowers the match, below 1 raises
+                it. Faint lines: b = 0 (flat) and b = 1.
+              </p>
+              <p class="hint">
+                Each dot is a document. Documents to the right of "average length" are longer than average
+                and get penalized; the selected document is pink.
+              </p>
+            </div>
+            <div id="len-chart" class="chart"></div>
+          </figure>
+        </div>
+      </div>
+    </section>
 
-      <section class="card">
-        <h2>Saturation: match vs repeats (k1)</h2>
-        <p class="hint">
-          Match = tf·(k1+1) / (tf + k1·lengthFactor), shown for a doc of average length.
-          It never goes past k1 + 1, so the 10th repeat adds far less than the 1st. Faint lines: k1 = 0.5, 2 and 5 for comparison. Dots are the selected doc's query words.
-        </p>
-        <div id="sat-chart" class="chart"></div>
-      </section>
-
-      <section class="card">
-        <h2>Length penalty (b)</h2>
-        <p class="hint">
-          lengthFactor = (1 − b) + b · (docLength / avgdl). Above 1 lowers the match, below 1
-          raises it. Dots are the documents. Faint lines: b = 0 (flat) and b = 1.
-        </p>
-        <div id="len-chart" class="chart"></div>
-      </section>
-    </main>
-
-    <footer>
-      Uses the same functions as <code>src/bm25.ts</code>.
+    <footer class="band">
+      <div class="wrap">Uses the same functions as <code>src/bm25.ts</code>. The written explanation is in <code>docs/bm25.pdf</code>.</div>
     </footer>
 
     <script type="module" src="./app.ts"></script>
